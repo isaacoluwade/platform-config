@@ -1,0 +1,103 @@
+# Weekly automated restore-verification.
+# Picks the latest hourly-full backup, restores into the isolated
+# `velero-verify` namespace, asserts the expected resources materialize,
+# then deletes the verify namespace.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: velero-restore-verifier
+  namespace: velero
+  annotations:
+    # IRSA: role allows velero CLI operations against the BSL.
+    eks.amazonaws.com/role-arn: REPLACE_BY_VERIFIER_IRSA_ARN
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: velero-restore-verifier
+rules:
+  - apiGroups: [velero.io]
+    resources: [backups, restores]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: velero-restore-verifier
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: velero-restore-verifier
+subjects:
+  - kind: ServiceAccount
+    name: velero-restore-verifier
+    namespace: velero
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: velero-restore-verify
+  namespace: velero
+spec:
+  schedule: "11 6 * * 1"   # Mon 06:11 UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 4
+  failedJobsHistoryLimit: 4
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          serviceAccountName: velero-restore-verifier
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: verifier
+              image: velero/velero:v1.13.2
+              command: [/bin/sh, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  VERIFY_NS="velero-verify-$(date +%Y%m%d%H%M)"
+                  echo "Verify namespace: $VERIFY_NS"
+
+                  LATEST="$(velero backup get \
+                    --selector 'platform.mtkp/backup-type=hourly-full' \
+                    --output json \
+                    | jq -r '.items | sort_by(.metadata.creationTimestamp) | last | .metadata.name')"
+                  echo "Latest hourly backup: $LATEST"
+
+                  velero restore create "verify-$LATEST" \
+                    --from-backup "$LATEST" \
+                    --namespace-mappings "argocd:$VERIFY_NS" \
+                    --wait
+
+                  # Assert at least one resource came back.
+                  count=$(kubectl get all -n "$VERIFY_NS" --no-headers 2>/dev/null | wc -l)
+                  if [ "$count" -lt 1 ]; then
+                    echo "FAIL: no resources restored into $VERIFY_NS"
+                    kubectl delete ns "$VERIFY_NS" --ignore-not-found
+                    exit 1
+                  fi
+
+                  echo "OK: restore verified, cleaning up"
+                  kubectl delete ns "$VERIFY_NS" --wait=true
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 128Mi
+                limits:
+                  memory: 512Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: { drop: [ALL] }

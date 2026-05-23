@@ -1,0 +1,55 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: root
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "-5"
+spec:
+  project: platform
+  source:
+    repoURL: https://github.com/my-org/platform-config.git
+    targetRevision: main
+    path: applicationsets/
+    directory:
+      recurse: false
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+---
+# The 'platform' AppProject scopes what the platform ArgoCD can deploy.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: platform
+  namespace: argocd
+spec:
+  description: Platform-team owned Applications (addons, tenants generators).
+  sourceRepos:
+    - https://github.com/my-org/platform-config.git
+    - https://argoproj.github.io/argo-helm
+    - https://charts.jetstack.io
+    - https://aws.github.io/eks-charts
+    - https://charts.bitnami.com/bitnami
+    - https://kubernetes-sigs.github.io/external-dns
+    - https://external-secrets.io/charts
+    - https://charts.karpenter.sh
+    - https://projectcalico.docs.tigera.io/charts
+    - https://prometheus-community.github.io/helm-charts
+    - https://istio-release.storage.googleapis.com/charts
+    - https://stakater.github.io/stakater-charts
+  destinations:
+    - namespace: "*"
+      server: "*"
+  clusterResourceWhitelist:
+    - group: "*"
+      kind: "*"
+  namespaceResourceWhitelist:
+    - group: "*"
+      kind: "*"

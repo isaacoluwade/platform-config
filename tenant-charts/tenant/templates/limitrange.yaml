@@ -1,0 +1,27 @@
+# LimitRange applies per-pod defaults. A tenant Pod with no resources block
+# gets these values automatically. Without LimitRange, the ResourceQuota
+# rejects pods that omit requests/limits.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: tenant-limits
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: {{ .Values.tenant.limits.defaultLimitCpu | quote }}
+        memory: {{ .Values.tenant.limits.defaultLimitMemory | quote }}
+      defaultRequest:
+        cpu: {{ .Values.tenant.limits.defaultRequestCpu | quote }}
+        memory: {{ .Values.tenant.limits.defaultRequestMemory | quote }}
+      max:
+        cpu: "4"
+        memory: 8Gi
+      min:
+        cpu: 10m
+        memory: 16Mi

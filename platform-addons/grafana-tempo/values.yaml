@@ -1,0 +1,104 @@
+# Grafana Tempo — distributed mode.
+#
+# Receives OTLP traces from the OTel Collector DaemonSet.
+# Backed by S3. The bucket is provisioned by Terraform — either a
+# dedicated `terraform-aws-tempo-backend` module, or, for cost-minimal
+# environments, the same bucket as `terraform-aws-velero-backend` with a
+# `tempo/` prefix. Either way the consumer wires the bucket name and the
+# IRSA role ARN below.
+
+fullnameOverride: tempo
+
+# ---- Service account (IRSA) -------------------------------------------
+serviceAccount:
+  create: true
+  name: tempo
+  annotations:
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+# ---- Storage ----------------------------------------------------------
+storage:
+  trace:
+    backend: s3
+    s3:
+      bucket: REPLACE_BY_TEMPO_BUCKET_NAME
+      endpoint: s3.us-east-1.amazonaws.com
+      region: us-east-1
+      # Auth comes from IRSA. Leave access_key/secret_key blank.
+
+# ---- Retention --------------------------------------------------------
+# 7 days. Bump via Terraform's lifecycle policy on the bucket; this value
+# tells Tempo how long to keep block metadata pointers.
+compactor:
+  config:
+    compaction:
+      block_retention: 168h   # 7d
+
+# ---- Microservice replica counts -------------------------------------
+distributor:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { memory: 512Mi }
+
+ingester:
+  replicas: 3
+  persistence:
+    enabled: true
+    storageClass: gp3
+    size: 20Gi
+  resources:
+    requests: { cpu: 200m, memory: 512Mi }
+    limits:   { memory: 1Gi }
+
+querier:
+  replicas: 2
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits:   { memory: 512Mi }
+
+queryFrontend:
+  replicas: 1
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits:   { memory: 256Mi }
+
+compactorReplicas: 1
+
+# ---- Traces receivers (OTLP only; Jaeger/Zipkin disabled) ------------
+traces:
+  otlp:
+    grpc:
+      enabled: true
+    http:
+      enabled: true
+  jaeger:
+    grpc:
+      enabled: false
+    thriftBinary:
+      enabled: false
+    thriftCompact:
+      enabled: false
+    thriftHttp:
+      enabled: false
+  zipkin:
+    enabled: false
+
+# ---- Observability ----------------------------------------------------
+# kube-prom-stack's sidecar finds these via the ServiceMonitor label
+# selector. The metrics emit one per replica per component.
+metricsGenerator:
+  enabled: true
+  config:
+    processor:
+      span_metrics: {}
+      service_graphs: {}
+
+serviceMonitor:
+  enabled: true
+  interval: 30s
+
+# ---- Memcached for the queryFrontend cache ---------------------------
+memcached:
+  enabled: true
+  replicas: 1

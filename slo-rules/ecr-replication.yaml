@@ -1,0 +1,26 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ecr-replication
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    platform.mtkp/slo: "true"
+spec:
+  groups:
+    - name: ecr-replication
+      rules:
+        # Counts on the CloudWatch exporter side: ECR replication lag (per-repo).
+        - alert: ECRReplicationLag
+          expr: |
+            aws_ecr_replication_seconds_behind_destination > 1800
+          for: 10m
+          labels:
+            severity: medium
+            team: platform
+          annotations:
+            summary: 'ECR {{ $labels.repository }} is > 30 min behind destination region'
+            description: |
+              Cross-region replication of platform images is falling behind.
+              A failover would land on a stale image. Investigate ECR service
+              quotas, source-region throttling, or destination-region health.

@@ -1,0 +1,14 @@
+# Cluster-wide PeerAuthentication: STRICT mTLS is the default. Workloads
+# without sidecars (e.g., legacy app brought in during migration) can opt out
+# at the namespace level by declaring their own PeerAuthentication in
+# PERMISSIVE mode.
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: istio-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  mtls:
+    mode: STRICT

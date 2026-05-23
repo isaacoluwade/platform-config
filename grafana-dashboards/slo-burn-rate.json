@@ -1,0 +1,55 @@
+{
+  "title": "SLO Burn Rate — All Tenants",
+  "uid": "platform-slo-burn-rate",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "1m",
+  "time": { "from": "now-24h", "to": "now" },
+  "tags": ["platform", "slo"],
+  "templating": {
+    "list": [
+      {
+        "name": "tenant",
+        "type": "query",
+        "datasource": { "type": "prometheus", "uid": "prometheus" },
+        "query": "label_values(tenant:availability:ratio_rate1h, tenant)",
+        "current": { "text": "All", "value": "$__all" },
+        "includeAll": true,
+        "multi": true
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Availability (rate over 1h)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "tenant:availability:ratio_rate1h{tenant=~\"$tenant\"}", "legendFormat": "{{tenant}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0.99, "max": 1, "thresholds": { "steps": [{ "color": "red", "value": null }, { "color": "yellow", "value": 0.995 }, { "color": "green", "value": 0.999 }] } } }
+    },
+    {
+      "id": 2,
+      "title": "Burn rate (1h window) — > 14× is fast-burn page",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "(1 - tenant:availability:ratio_rate1h{tenant=~\"$tenant\"}) / (1 - 0.999)", "legendFormat": "{{tenant}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Burn rate (6h window) — > 6× is slow-burn ticket",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "(1 - tenant:availability:ratio_rate6h{tenant=~\"$tenant\"}) / (1 - 0.999)", "legendFormat": "{{tenant}}", "refId": "A" }
+      ]
+    }
+  ]
+}

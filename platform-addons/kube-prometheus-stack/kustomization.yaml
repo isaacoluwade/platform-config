@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave +1: kube-prometheus-stack lands after the core addons so the
+# ServiceMonitors shipped by aws-lbc, cert-manager, ESO, etc. have somewhere
+# to register.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "1"
+
+helmCharts:
+  - name: kube-prometheus-stack
+    repo: https://prometheus-community.github.io/helm-charts
+    version: 58.7.2
+    releaseName: kube-prometheus-stack
+    namespace: monitoring
+    valuesFile: values.yaml

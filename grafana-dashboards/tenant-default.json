@@ -1,0 +1,62 @@
+{
+  "title": "Tenant — Default Per-Tenant Dashboard",
+  "uid": "tenant-default",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "tags": ["tenant"],
+  "templating": {
+    "list": [
+      {
+        "name": "tenant",
+        "type": "constant",
+        "current": { "text": "REPLACE_BY_TENANT", "value": "REPLACE_BY_TENANT" }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Availability — last 1h",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "tenant:availability:ratio_rate1h{tenant=\"$tenant\"}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0.99, "max": 1 } }
+    },
+    {
+      "id": 2,
+      "title": "P95 latency",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.95, sum by (le) (rate(istio_request_duration_milliseconds_bucket{destination_service_namespace=\"$tenant\"}[5m])))", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms" } }
+    },
+    {
+      "id": 3,
+      "title": "Pod CPU usage vs limit",
+      "type": "timeseries",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        { "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"$tenant\"}[5m]))", "legendFormat": "{{pod}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Active pods",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 4, "w": 12, "x": 0, "y": 6 },
+      "targets": [
+        { "expr": "sum(kube_pod_info{namespace=\"$tenant\"})", "refId": "A" }
+      ]
+    }
+  ]
+}

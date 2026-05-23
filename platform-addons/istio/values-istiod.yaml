@@ -1,0 +1,56 @@
+# istiod control plane. Two replicas, autoscale up to five under load.
+revision: ""
+
+pilot:
+  replicaCount: 2
+  autoscaleEnabled: true
+  autoscaleMin: 2
+  autoscaleMax: 5
+  cpu:
+    targetAverageUtilization: 80
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "1"
+      memory: 4Gi
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1
+  env:
+    PILOT_ENABLE_AMBIENT: "false"
+
+global:
+  meshID: mtkp-platform
+  multiCluster:
+    clusterName: REPLACE_BY_CLUSTER_NAME
+  network: REPLACE_BY_CLUSTER_NAME-network
+  proxy:
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 256Mi
+    autoInject: enabled
+    tracer: none
+
+# Sidecar injection is opt-in per namespace. The tenant chart labels each
+# tenant namespace with `istio-injection: enabled` so pods get sidecars
+# automatically.
+sidecarInjectorWebhook:
+  rewriteAppHTTPProbe: true
+  enableNamespacesByDefault: false
+
+meshConfig:
+  accessLogFile: /dev/stdout
+  accessLogEncoding: JSON
+  enableTracing: false
+  defaultConfig:
+    holdApplicationUntilProxyStarts: true
+    proxyMetadata:
+      ISTIO_META_DNS_CAPTURE: "true"
+  outboundTrafficPolicy:
+    mode: ALLOW_ANY   # tenants opt into REGISTRY_ONLY per-namespace via Sidecar CRDs

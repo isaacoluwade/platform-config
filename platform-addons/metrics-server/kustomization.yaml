@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave -1: metrics-server feeds HPA. HPAs land with the tenant chart at
+# wave +3, so metrics-server has to be live well before.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "-1"
+
+helmCharts:
+  - name: metrics-server
+    repo: https://kubernetes-sigs.github.io/metrics-server/
+    version: 3.12.1
+    releaseName: metrics-server
+    namespace: kube-system
+    valuesFile: values.yaml

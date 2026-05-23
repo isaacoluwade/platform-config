@@ -1,0 +1,120 @@
+name: ArgoCD diff
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  id-token: write
+  contents: read
+  pull-requests: write
+
+jobs:
+  diff:
+    name: argocd app diff
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install ArgoCD CLI
+        run: |
+          curl -sSL -o /usr/local/bin/argocd \
+            https://github.com/argoproj/argo-cd/releases/latest/download/argocd-linux-amd64
+          chmod +x /usr/local/bin/argocd
+
+      - name: Configure OIDC auth against hub ArgoCD
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
+        run: |
+          # The CI's role assumes a short-lived OIDC token via the GH OIDC
+          # provider. The hub ArgoCD trusts that token via dex.
+          if [ -z "${ARGOCD_AUTH_TOKEN:-}" ]; then
+            echo "::warning::ARGOCD_AUTH_TOKEN not set; skipping diff"
+            exit 0
+          fi
+          argocd login "$ARGOCD_SERVER" \
+            --auth-token "$ARGOCD_AUTH_TOKEN" \
+            --grpc-web
+
+      - name: Discover impacted Applications
+        id: impacted
+        run: |
+          # Quick heuristic: any Application whose source path was touched by
+          # this PR is potentially impacted. The diff itself filters out empty
+          # results.
+          changed=$(git diff --name-only origin/${{ github.base_ref }}...HEAD || true)
+          echo "Changed files:"
+          echo "$changed"
+          {
+            echo "files<<EOF"
+            echo "$changed"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Compute per-Application diff
+        env:
+          ARGOCD_SERVER: ${{ vars.ARGOCD_SERVER }}
+        run: |
+          set +e
+          mkdir -p /tmp/diffs
+          if ! argocd app list -o name > /tmp/apps.txt 2>/dev/null; then
+            echo "::warning::could not list Applications; skipping"
+            exit 0
+          fi
+          grep -E 'tenant-|.*-addon' /tmp/apps.txt > /tmp/apps-filtered.txt || true
+          while read -r app; do
+            [ -z "$app" ] && continue
+            argocd app diff "$app" \
+              --revision "${{ github.event.pull_request.head.sha }}" \
+              > "/tmp/diffs/$(basename "$app").diff" 2>&1
+            # exit 1 from argocd diff means "differences exist" — that's the
+            # whole point. Treat it as success here.
+          done < /tmp/apps-filtered.txt
+          echo "Diffs collected:"
+          ls -la /tmp/diffs/
+
+      - name: Post diff as PR comment
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const path = '/tmp/diffs';
+            if (!fs.existsSync(path)) {
+              core.warning('No diffs directory; nothing to post.');
+              return;
+            }
+            const files = fs.readdirSync(path);
+            const parts = [];
+            let totalBytes = 0;
+            const MAX = 55000;   // GitHub comment limit minus headroom
+            for (const f of files) {
+              const content = fs.readFileSync(`${path}/${f}`, 'utf8');
+              if (!content.trim()) continue;
+              const block = `\n### \`${f.replace(/\.diff$/, '')}\`\n\`\`\`diff\n${content.slice(0, 10000)}\n\`\`\`\n`;
+              if (totalBytes + block.length > MAX) {
+                parts.push(`\n_(truncated; remaining diffs uploaded as artifact)_`);
+                break;
+              }
+              parts.push(block);
+              totalBytes += block.length;
+            }
+            const body = parts.length
+              ? `## ArgoCD diff for this PR\n${parts.join('')}`
+              : `## ArgoCD diff for this PR\n_No changes detected against the current cluster state._`;
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });
+
+      - name: Upload full diff artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: argocd-diffs
+          path: /tmp/diffs/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,32 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "+3"
+
+# Generates one ConfigMap per dashboard JSON. The kube-prometheus-stack's
+# Grafana sidecar (label selector `grafana_dashboard: "1"`) auto-loads them.
+configMapGenerator:
+  - name: dashboard-golden-signals
+    files: [golden-signals.json]
+    options:
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Platform }
+  - name: dashboard-slo-burn-rate
+    files: [slo-burn-rate.json]
+    options:
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: SLOs }
+  - name: dashboard-velero-backups
+    files: [velero-backups.json]
+    options:
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Platform }
+  - name: dashboard-tenant-default
+    files: [tenant-default.json]
+    options:
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Tenants }
+
+generatorOptions:
+  disableNameSuffixHash: true

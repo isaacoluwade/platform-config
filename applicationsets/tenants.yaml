@@ -1,0 +1,65 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: tenants
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          - git:
+              repoURL: https://github.com/my-org/platform-config.git
+              revision: main
+              files:
+                - path: clusters/*.yaml
+          - git:
+              repoURL: https://github.com/my-org/platform-config.git
+              revision: main
+              files:
+                - path: tenants/*.yaml
+  template:
+    metadata:
+      name: "tenant-{{.tenant.name}}-{{.name}}"
+      labels:
+        app.kubernetes.io/managed-by: argocd
+        platform.mtkp/tenant: "{{.tenant.name}}"
+        platform.mtkp/cluster: "{{.name}}"
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/my-org/platform-config.git
+        targetRevision: main
+        path: tenant-charts/tenant
+        helm:
+          releaseName: "tenant-{{.tenant.name}}"
+          values: |
+            tenant:
+              name: {{ .tenant.name }}
+              displayName: {{ .tenant.displayName | quote }}
+              namespace: {{ .tenant.namespace | default .tenant.name }}
+              owners: {{ .tenant.owners | toJson }}
+              quotas:
+                cpu: {{ .tenant.quotas.cpu | default "10" }}
+                memory: {{ .tenant.quotas.memory | default "20Gi" }}
+                pods: {{ .tenant.quotas.pods | default "100" }}
+              secrets: {{ .tenant.secrets | toJson }}
+              ingress:
+                host: {{ .tenant.ingress.host | quote }}
+                className: {{ .tenant.ingress.className | default "alb" }}
+              irsaRoleArn: {{ .tenant.irsaRoleArn | quote }}
+              deployRepo: {{ .tenant.deployRepo | quote }}
+            cluster:
+              name: {{ .name }}
+              environment: {{ .environment }}
+      destination:
+        server: "{{.server}}"
+        namespace: "{{.tenant.namespace}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true

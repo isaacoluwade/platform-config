@@ -1,0 +1,21 @@
+# Template Schedule for tenant namespaces. The TenantRBAC controller from
+# Project 9.5 materializes one of these per Tenant by substituting the tenant
+# name. This file is a reference template that documents the per-tenant shape.
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: tenant-EXAMPLE
+  namespace: velero
+spec:
+  schedule: "43 */2 * * *"   # every two hours, staggered offset
+  template:
+    includedNamespaces:
+      - EXAMPLE
+    snapshotVolumes: true
+    defaultVolumesToFsBackup: true   # tenant PVCs use file-backup (PV snapshot fallback)
+    storageLocation: default
+    ttl: 720h0m0s                    # 30 days
+    metadata:
+      labels:
+        platform.mtkp/backup-type: tenant
+        platform.mtkp/tenant: EXAMPLE

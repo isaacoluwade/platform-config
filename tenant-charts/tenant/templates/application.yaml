@@ -1,0 +1,44 @@
+# The tenant's deploy-repo Application. Created here (rather than by
+# applicationsets/tenant-deploys.yaml) so it co-renders with the rest of the
+# tenant bundle. This file is functionally equivalent to what
+# tenant-deploys.yaml's ApplicationSet would have generated; we render it
+# directly to keep the per-tenant bundle self-contained.
+#
+# When the deployRepo is empty (rare; a tenant onboarded but no repo yet),
+# we skip rendering the Application.
+{{- if .Values.tenant.deployRepo }}
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tenant-{{ .Values.tenant.name }}-{{ .Values.cluster.name }}-deploy
+  namespace: argocd
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "3"
+  finalizers:
+    # Ensure the tenant's Application's resources are pruned on offboard.
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: tenant-{{ .Values.tenant.name }}
+  source:
+    repoURL: {{ .Values.tenant.deployRepo | quote }}
+    targetRevision: {{ .Values.tenant.deployRef | default "main" | quote }}
+    path: {{ include "tenant.deployPath" . | quote }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: {{ include "tenant.namespace" . }}
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - ServerSideApply=true
+      - ApplyOutOfSyncOnly=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 5m
+{{- end }}

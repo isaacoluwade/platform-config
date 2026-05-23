@@ -1,0 +1,10 @@
+# istio/base chart: installs the CRDs and the istio-system namespace. The
+# chart is intentionally minimal — most config lives on istiod.
+defaultRevision: default
+
+global:
+  istioNamespace: istio-system
+
+base:
+  enableCRDTemplates: false
+  enableIstioConfigCRDs: true

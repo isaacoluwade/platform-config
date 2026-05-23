@@ -1,0 +1,65 @@
+serviceAccount:
+  create: true
+  name: aws-for-fluent-bit
+  annotations:
+    # IRSA role with logs:CreateLogStream, logs:PutLogEvents, and
+    # logs:DescribeLogStreams scoped to /aws/eks/<cluster>/* log groups.
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+# Run as DaemonSet on every node so we capture every container's stdout/stderr.
+hostNetwork: false
+dnsPolicy: ClusterFirstWithHostNet
+
+# We disable the chart-bundled outputs (kinesis, firehose, elasticsearch) and
+# define cloudwatch-only output via the `cloudWatchLogs` block below.
+firehose:
+  enabled: false
+kinesis:
+  enabled: false
+elasticsearch:
+  enabled: false
+
+cloudWatchLogs:
+  enabled: true
+  region: us-east-1
+  logGroupName: /aws/eks/REPLACE_BY_CLUSTER_NAME/containers
+  logStreamPrefix: from-fluent-bit-
+  autoCreateGroup: true
+  # 30-day retention is set on the log group by Project 9.2's CloudWatch
+  # module. retention_in_days here would conflict; leave it unset.
+  logRetentionDays: 0
+
+input:
+  enabled: true
+  tail:
+    tag: kube.*
+    path: /var/log/containers/*.log
+    parser: cri
+    db: /var/fluent-bit/state/flb_kube.db
+    memBufLimit: 50MB
+    skipLongLines: "On"
+    refreshInterval: 10
+
+filter:
+  enabled: true
+  kubernetes:
+    matchPattern: kube.*
+    mergeLog: "On"
+    k8sLoggingParser: "On"
+    k8sLoggingExclude: "On"
+    bufferSize: 32k
+    useKubelet: "On"
+    kubeletHost: "127.0.0.1"
+    kubeletPort: 10250
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    memory: 500Mi
+
+tolerations:
+  - operator: Exists
+
+priorityClassName: system-node-critical

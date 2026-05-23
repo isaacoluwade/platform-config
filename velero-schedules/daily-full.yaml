@@ -1,0 +1,23 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-full-cluster
+  namespace: velero
+spec:
+  schedule: "23 4 * * *"   # 04:23 UTC daily
+  template:
+    includedNamespaces:
+      - "*"
+    excludedNamespaces:
+      - kube-system
+      - argocd
+      - velero
+      - velero-verify
+    includeClusterResources: true
+    snapshotVolumes: true
+    defaultVolumesToFsBackup: false
+    storageLocation: default
+    ttl: 2160h0m0s    # 90 days
+    metadata:
+      labels:
+        platform.mtkp/backup-type: daily-full

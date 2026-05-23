@@ -1,0 +1,15 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave 0: reloader has no upstream dependency; it just watches ConfigMaps
+# and Secrets. It lands alongside the core data-plane controllers.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "0"
+
+helmCharts:
+  - name: reloader
+    repo: https://stakater.github.io/stakater-charts
+    version: 1.0.99
+    releaseName: reloader
+    namespace: reloader
+    valuesFile: values.yaml

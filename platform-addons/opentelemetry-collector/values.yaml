@@ -1,0 +1,185 @@
+# OpenTelemetry Collector — DaemonSet mode.
+#
+# Receivers:
+#   - OTLP/gRPC and OTLP/HTTP for in-cluster apps that emit OTel signals.
+#   - filelog for /var/log/containers (apps that don't speak OTLP yet).
+#   - Fluent-Bit forwards via the OTLP receiver (aws-for-fluent-bit's
+#     `output_otlp` block points at this Collector's Service DNS).
+#
+# Exporters:
+#   - awscloudwatchlogs for logs (per the 9.2 CloudWatch log group convention).
+#   - otlp/tempo for traces → grafana-tempo addon below.
+#
+# IRSA SA: the role needs logs:Put* on /aws/eks/<cluster>/* and nothing else.
+# Tempo writes happen via OTLP/gRPC inside the cluster, no AWS auth needed
+# from this Collector.
+
+mode: daemonset
+fullnameOverride: otel-collector
+
+# ---- Service account ----------------------------------------------------
+serviceAccount:
+  create: true
+  name: opentelemetry-collector
+  annotations:
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+# ---- Resources ----------------------------------------------------------
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+
+# ---- Host paths for filelog --------------------------------------------
+extraVolumes:
+  - name: varlogpods
+    hostPath:
+      path: /var/log/pods
+  - name: varlogcontainers
+    hostPath:
+      path: /var/log/containers
+  - name: varlibdockercontainers
+    hostPath:
+      path: /var/lib/docker/containers
+
+extraVolumeMounts:
+  - name: varlogpods
+    mountPath: /var/log/pods
+    readOnly: true
+  - name: varlogcontainers
+    mountPath: /var/log/containers
+    readOnly: true
+  - name: varlibdockercontainers
+    mountPath: /var/lib/docker/containers
+    readOnly: true
+
+# ---- Tolerations: collect from every node, including tainted ones ------
+tolerations:
+  - operator: Exists
+
+priorityClassName: system-node-critical
+
+# ---- ServiceMonitor: kube-prom-stack scrapes the Collector's own metrics
+serviceMonitor:
+  enabled: true
+  metricsEndpoints:
+    - port: metrics
+      interval: 30s
+
+# ---- Pipelines ---------------------------------------------------------
+config:
+  receivers:
+    otlp:
+      protocols:
+        grpc:
+          endpoint: 0.0.0.0:4317
+        http:
+          endpoint: 0.0.0.0:4318
+
+    # filelog: tails container logs from the node filesystem. The Collector
+    # parses the CRI log format and adds k8s metadata via the k8sattributes
+    # processor below.
+    filelog:
+      include:
+        - /var/log/pods/*/*/*.log
+      exclude:
+        # Exclude our own logs to prevent loops.
+        - /var/log/pods/opentelemetry-collector_*/*/*.log
+      start_at: end
+      include_file_path: true
+      include_file_name: false
+      operators:
+        - type: container
+          id: container-parser
+
+  processors:
+    batch:
+      send_batch_size: 8192
+      timeout: 5s
+
+    # Adds host/cloud metadata: region, AZ, instance ID, etc.
+    resourcedetection:
+      detectors: [env, eks, ec2]
+      timeout: 5s
+      override: false
+
+    # Enriches signals with k8s metadata (namespace, pod, labels).
+    k8sattributes:
+      auth_type: serviceAccount
+      passthrough: false
+      extract:
+        metadata:
+          - k8s.pod.name
+          - k8s.namespace.name
+          - k8s.node.name
+          - k8s.pod.uid
+          - k8s.deployment.name
+        labels:
+          - tag_name: tenant
+            key: platform.mtkp/tenant
+            from: namespace
+
+    # Tail-sample traces: keep 10% by default; keep 100% of errors.
+    probabilistic_sampler:
+      sampling_percentage: 10
+
+    # Drop noisy debug logs at the source.
+    filter/noisy:
+      logs:
+        log_record:
+          - 'severity_text == "DEBUG"'
+
+  exporters:
+    # Traces → Tempo (in-cluster, plain gRPC).
+    otlp/tempo:
+      endpoint: tempo-distributor.grafana-tempo.svc.cluster.local:4317
+      tls:
+        insecure: true
+
+    # Logs → CloudWatch Logs. The IRSA role grants logs:Put* on this group.
+    awscloudwatchlogs:
+      region: us-east-1
+      log_group_name: /aws/eks/REPLACE_BY_CLUSTER_NAME/otel
+      log_stream_name: otel-collector
+      raw_log: false
+
+    # Metrics exposed for kube-prometheus-stack to scrape.
+    prometheus:
+      endpoint: 0.0.0.0:8889
+      send_timestamps: true
+      metric_expiration: 5m
+
+  service:
+    pipelines:
+      traces:
+        receivers: [otlp]
+        processors:
+          - resourcedetection
+          - k8sattributes
+          - probabilistic_sampler
+          - batch
+        exporters: [otlp/tempo]
+
+      logs:
+        receivers: [otlp, filelog]
+        processors:
+          - resourcedetection
+          - k8sattributes
+          - filter/noisy
+          - batch
+        exporters: [awscloudwatchlogs]
+
+      metrics:
+        receivers: [otlp]
+        processors:
+          - resourcedetection
+          - k8sattributes
+          - batch
+        exporters: [prometheus]
+
+    telemetry:
+      metrics:
+        address: 0.0.0.0:8888

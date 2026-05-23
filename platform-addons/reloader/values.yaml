@@ -1,0 +1,37 @@
+reloader:
+  # Watch every namespace. Deployments opt in via the
+  # `reloader.stakater.com/auto: "true"` annotation (baked into the tenant
+  # chart's ServiceAccount + Deployment templates).
+  watchGlobally: true
+
+  # `env-vars` strategy injects a SHA into the Pod's env, which forces a
+  # rollout when the referenced ConfigMap/Secret changes. The alternative
+  # (`annotations`) writes to pod-template annotations; both work, env-vars
+  # is more visible in logs.
+  reloadStrategy: env-vars
+
+  ignoreSecrets: false
+  ignoreConfigMaps: false
+
+  deployment:
+    replicas: 2
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+      limits:
+        memory: 256Mi
+    securityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      readOnlyRootFilesystem: true
+
+  serviceMonitor:
+    enabled: true
+    namespace: monitoring
+    additionalLabels:
+      release: kube-prometheus-stack
+
+  podDisruptionBudget:
+    enabled: true
+    minAvailable: 1

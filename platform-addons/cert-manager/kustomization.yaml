@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave -3: cert-manager goes first so other addons can request certs.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "-3"
+
+helmCharts:
+  - name: cert-manager
+    repo: https://charts.jetstack.io
+    version: v1.14.5
+    releaseName: cert-manager
+    namespace: cert-manager
+    valuesFile: values.yaml

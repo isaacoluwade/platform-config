@@ -1,0 +1,23 @@
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: hourly-full-cluster
+  namespace: velero
+spec:
+  schedule: "17 * * * *"   # 17 minutes after every hour (offset to avoid stampedes)
+  template:
+    includedNamespaces:
+      - "*"
+    excludedNamespaces:
+      - kube-system
+      - argocd        # ArgoCD's state is derived from Git; backing it up creates restore conflicts
+      - velero
+      - velero-verify
+    includeClusterResources: true
+    snapshotVolumes: true
+    defaultVolumesToFsBackup: false
+    storageLocation: default
+    ttl: 720h0m0s    # 30 days
+    metadata:
+      labels:
+        platform.mtkp/backup-type: hourly-full

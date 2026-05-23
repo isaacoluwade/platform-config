@@ -1,0 +1,18 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave +2: OTel Collector lands after kube-prometheus-stack (+1) so its
+# ServiceMonitor has a Prometheus to register against, but before slo-rules
+# (+3) and grafana-dashboards (+3) which can reference OTel-derived metrics.
+# Tempo (+2) and OTel (+2) come up in the same wave because OTel's exporter
+# targets Tempo and Argo waits for the wave to converge before moving on.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "2"
+
+helmCharts:
+  - name: opentelemetry-collector
+    repo: https://open-telemetry.github.io/opentelemetry-helm-charts
+    version: 0.97.1
+    releaseName: opentelemetry-collector
+    namespace: opentelemetry-collector
+    valuesFile: values.yaml

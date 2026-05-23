@@ -1,0 +1,79 @@
+# AlertManagerConfig CR — Prometheus Operator picks this up and merges into
+# the AlertManager runtime config. The kube-prometheus-stack chart's
+# `alertmanagerConfigSelector` selects this object.
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: platform-routing
+  namespace: monitoring
+  labels:
+    alertmanagerConfig: platform
+spec:
+  route:
+    receiver: platform-default
+    groupBy: [alertname, severity, team, tenant]
+    groupWait: 30s
+    groupInterval: 5m
+    repeatInterval: 4h
+    routes:
+      # Critical platform alerts page the on-call.
+      - matchers:
+          - name: severity
+            value: critical
+          - name: team
+            value: platform
+        receiver: platform-pagerduty-critical
+        continue: false
+
+      # High-severity platform alerts go to Slack only.
+      - matchers:
+          - name: severity
+            value: high
+          - name: team
+            value: platform
+        receiver: platform-slack-high
+        continue: false
+
+      # Tenant SLO burn alerts route to the per-tenant receiver via the
+      # `tenant` label. Tenants self-service their receiver by adding a
+      # tenant-specific AlertmanagerConfig in their namespace; this is a
+      # fallback for tenants without one.
+      - matchers:
+          - name: tenant
+            regex: true
+            value: ".+"
+        receiver: tenant-fallback-slack
+        groupBy: [alertname, tenant]
+
+  receivers:
+    - name: platform-default
+      slackConfigs:
+        - apiURL:
+            name: alertmanager-secrets
+            key: slackApiUrl
+          channel: '#alerts-platform-noise'
+          sendResolved: true
+
+    - name: platform-pagerduty-critical
+      pagerdutyConfigs:
+        - routingKey:
+            name: alertmanager-secrets
+            key: pagerdutyPlatformCritical
+          sendResolved: true
+          severity: critical
+
+    - name: platform-slack-high
+      slackConfigs:
+        - apiURL:
+            name: alertmanager-secrets
+            key: slackApiUrl
+          channel: '#alerts-platform-high'
+          sendResolved: true
+
+    - name: tenant-fallback-slack
+      slackConfigs:
+        - apiURL:
+            name: alertmanager-secrets
+            key: slackApiUrl
+          channel: '#alerts-tenant-unrouted'
+          sendResolved: true

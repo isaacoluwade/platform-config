@@ -1,0 +1,56 @@
+provider:
+  name: aws
+
+serviceAccount:
+  create: true
+  name: external-dns
+  annotations:
+    # IRSA role with Route 53 ChangeResourceRecordSets + List* on the platform
+    # hosted zones. Created by Project 9.1 IAM Platform module.
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+replicaCount: 1
+
+# Watch both Ingress and Service resources. Tenants normally use Ingress; the
+# Service source exists for the rare LoadBalancer-typed Service use case.
+sources:
+  - ingress
+  - service
+
+# `sync` policy means external-dns is allowed to create AND delete records.
+# `upsert-only` is safer but leaves stale records behind. We accept the
+# stronger lifecycle in exchange for proper cleanup on tenant offboard.
+policy: sync
+
+registry: txt
+# Multi-cluster safety: each cluster owns only the records it tagged. Cluster
+# name is plumbed by the ApplicationSet template from clusters/*.yaml.
+txtOwnerId: REPLACE_BY_CLUSTER_NAME
+txtPrefix: "external-dns-"
+
+aws:
+  region: us-east-1
+  zoneType: ""           # public + private both
+  preferCNAME: false
+  evaluateTargetHealth: true
+
+domainFilters:
+  - REPLACE_BY_DOMAIN_SUFFIX
+
+interval: 1m
+triggerLoopOnEvent: true
+
+logLevel: info
+logFormat: json
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+
+serviceMonitor:
+  enabled: true
+  additionalLabels:
+    release: kube-prometheus-stack

@@ -1,0 +1,6 @@
+name: staging
+server: https://eks-staging.example.internal
+environment: staging
+region: us-east-1
+ingressClassName: alb
+domainSuffix: staging.mtkp.example.com

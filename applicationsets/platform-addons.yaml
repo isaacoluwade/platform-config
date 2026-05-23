@@ -1,0 +1,52 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-addons
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          # Generator 1: one item per cluster file in clusters/
+          - git:
+              repoURL: https://github.com/my-org/platform-config.git
+              revision: main
+              files:
+                - path: clusters/*.yaml
+          # Generator 2: one item per addon directory in platform-addons/
+          - git:
+              repoURL: https://github.com/my-org/platform-config.git
+              revision: main
+              directories:
+                - path: platform-addons/*
+  template:
+    metadata:
+      name: "{{.name}}-{{.path.basename}}"
+      labels:
+        app.kubernetes.io/managed-by: argocd
+        platform.mtkp/addon: "{{.path.basename}}"
+        platform.mtkp/cluster: "{{.name}}"
+    spec:
+      project: platform
+      sources:
+        - repoURL: https://github.com/my-org/platform-config.git
+          targetRevision: main
+          path: "{{.path.path}}"
+      destination:
+        server: "{{.server}}"
+        namespace: "{{.path.basename}}"
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+        retry:
+          limit: 5
+          backoff:
+            duration: 10s
+            factor: 2
+            maxDuration: 5m

@@ -1,0 +1,47 @@
+# istio/gateway chart: a single Deployment + Service of type LoadBalancer
+# fronted by an NLB. We expose the gateway publicly; tenants reach it via
+# `*.platform.example.com` records pointing at the NLB.
+#
+# Sync-wave +1: the gateway needs istiod's webhook to be available before its
+# pods can start (sidecar injection on the gateway itself).
+podAnnotations:
+  argocd.argoproj.io/sync-wave: "1"
+
+name: istio-ingress
+
+replicaCount: 2
+
+service:
+  type: LoadBalancer
+  annotations:
+    service.beta.kubernetes.io/aws-load-balancer-type: "external"
+    service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: "ip"
+    service.beta.kubernetes.io/aws-load-balancer-scheme: "internet-facing"
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+  ports:
+    - name: status-port
+      port: 15021
+      targetPort: 15021
+    - name: http2
+      port: 80
+      targetPort: 80
+    - name: https
+      port: 443
+      targetPort: 443
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 80
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "2"
+    memory: 1Gi
+
+podDisruptionBudget:
+  minAvailable: 1

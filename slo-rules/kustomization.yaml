@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "+3"
+resources:
+  - platform-eks-api.yaml
+  - platform-ingress.yaml
+  - velero-backup.yaml
+  - cert-manager.yaml
+  - ecr-replication.yaml
+  - tenant-slo-burn-rate.yaml

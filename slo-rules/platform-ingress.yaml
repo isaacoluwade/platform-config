@@ -1,0 +1,42 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-ingress
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    platform.mtkp/slo: "true"
+spec:
+  groups:
+    - name: platform-ingress
+      rules:
+        - alert: PlatformIngressHighErrorRate
+          expr: |
+            sum by (ingress) (
+              rate(nginx_ingress_controller_requests{status=~"5.."}[5m])
+            )
+              /
+            sum by (ingress) (
+              rate(nginx_ingress_controller_requests[5m])
+            )
+              > 0.05
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: '{{ $labels.ingress }} > 5% 5xx over 5 minutes'
+
+        - alert: PlatformIngressDown
+          expr: |
+            sum(rate(nginx_ingress_controller_requests[1m])) == 0
+              and sum(up{job=~".*ingress.*"}) > 0
+          for: 3m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: Ingress controllers reporting zero request rate for 3+ min
+            description: |
+              All Ingresses are zero-traffic. Either a true outage or a routing
+              loss. Verify Route 53, NLB target health, and the LBC pod logs.

@@ -1,0 +1,61 @@
+global:
+  domain: argocd.platform.example.com
+
+dex:
+  enabled: false  # Enabled post-bootstrap; see 01-argocd-install/04-sso-via-dex.md
+
+server:
+  service:
+    type: LoadBalancer
+    annotations:
+      service.beta.kubernetes.io/aws-load-balancer-type: "nlb"
+      service.beta.kubernetes.io/aws-load-balancer-scheme: "internal"
+  config:
+    url: https://argocd.platform.example.com
+    application.instanceLabelKey: argocd.argoproj.io/instance
+    timeout.reconciliation: 180s
+    server.rbac.log.enforce.enable: "true"
+    statusbadge.enabled: "true"
+  extraArgs:
+    - --insecure  # TLS terminated at the NLB; ArgoCD speaks plaintext internally
+
+repoServer:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+
+applicationSet:
+  replicas: 2
+
+controller:
+  replicas: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      memory: 2Gi
+  metrics:
+    enabled: true
+    serviceMonitor:
+      enabled: true
+
+redis-ha:
+  enabled: true
+
+notifications:
+  enabled: true
+
+configs:
+  params:
+    server.insecure: true
+  rbac:
+    policy.default: role:readonly
+    policy.csv: |
+      g, my-org:platform-team, role:admin
+      g, my-org:platform-team-leads, role:admin
+      g, my-org:sre, role:readonly

@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave -2: Calico's NetworkPolicy enforcement needs to land before tenant
+# namespaces (wave +3) so default-deny is in place from the first pod.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "-2"
+
+# Tigera operator chart. The chart installs the operator only; the
+# Installation CR (in installation.yaml) tells the operator how to render
+# Calico. This two-step pattern is the official upstream guidance.
+helmCharts:
+  - name: tigera-operator
+    repo: https://docs.tigera.io/calico/charts
+    version: v3.27.3
+    releaseName: tigera-operator
+    namespace: tigera-operator
+    valuesFile: values.yaml
+
+resources:
+  - installation.yaml

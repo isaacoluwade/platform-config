@@ -1,0 +1,6 @@
+name: prod
+server: https://eks-prod.example.internal
+environment: prod
+region: us-east-1
+ingressClassName: alb
+domainSuffix: mtkp.example.com

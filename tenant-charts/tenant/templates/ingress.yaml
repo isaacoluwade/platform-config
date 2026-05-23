@@ -1,0 +1,103 @@
+# Default Ingress: tenant gets a working URL on day one. The tenant overrides
+# the placeholder backend by deploying their own Service with the same name
+# (`<tenant>-default-backend`) into the namespace.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Values.tenant.name }}-default
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+    alb.ingress.kubernetes.io/scheme: {{ .Values.tenant.ingress.scheme | default "internet-facing" }}
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/ssl-redirect: "443"
+    cert-manager.io/cluster-issuer: {{ .Values.tenant.ingress.tlsIssuer | default "letsencrypt-prod" }}
+    external-dns.alpha.kubernetes.io/hostname: {{ .Values.tenant.ingress.host | quote }}
+spec:
+  ingressClassName: {{ .Values.tenant.ingress.className | default "alb" }}
+  rules:
+    - host: {{ .Values.tenant.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ .Values.tenant.name }}-default-backend
+                port:
+                  number: 80
+  tls:
+    - hosts:
+        - {{ .Values.tenant.ingress.host | quote }}
+      secretName: {{ .Values.tenant.name }}-tls
+
+{{- if .Values.tenant.defaultBackend.enabled }}
+---
+# Placeholder Service. The tenant overrides this by deploying a Service of
+# the same name behind their own Deployment.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Values.tenant.name }}-default-backend
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+    app: {{ .Values.tenant.name }}-default-backend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  selector:
+    app: {{ .Values.tenant.name }}-default-backend
+  ports:
+    - name: http
+      port: 80
+      targetPort: 5678
+---
+# Placeholder Deployment. http-echo returns a welcome message. Tenants
+# replace this by deploying their own Deployment with matching labels.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Values.tenant.name }}-default-backend
+  namespace: {{ include "tenant.namespace" . }}
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+    app: {{ .Values.tenant.name }}-default-backend
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{ .Values.tenant.name }}-default-backend
+  template:
+    metadata:
+      labels:
+        app: {{ .Values.tenant.name }}-default-backend
+    spec:
+      containers:
+        - name: default-backend
+          image: {{ .Values.tenant.defaultBackend.image | quote }}
+          args:
+            - "-text={{ .Values.tenant.defaultBackend.message }}"
+          ports:
+            - name: http
+              containerPort: 5678
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+{{- end }}

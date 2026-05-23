@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave +2: Karpenter installs after the core addons (cert-manager, ESO,
+# external-dns, AWS LBC, metrics-server) so its NodeClass/NodePool CRDs can be
+# materialized alongside the controller. NodePool waits for the controller to
+# register its webhook.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "2"
+
+helmCharts:
+  - name: karpenter
+    repo: oci://public.ecr.aws/karpenter/karpenter
+    version: 0.36.2
+    releaseName: karpenter
+    namespace: karpenter
+    valuesFile: values.yaml
+
+resources:
+  - nodepool.yaml

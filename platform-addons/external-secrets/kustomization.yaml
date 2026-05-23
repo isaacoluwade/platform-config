@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "-1"
+
+helmCharts:
+  - name: external-secrets
+    repo: https://charts.external-secrets.io
+    version: 0.9.18
+    releaseName: external-secrets
+    namespace: external-secrets
+    valuesFile: values.yaml
+
+resources:
+  - clustersecretstore.yaml

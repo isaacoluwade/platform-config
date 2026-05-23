@@ -1,0 +1,56 @@
+# Per-tenant AppProject. Scopes what the tenant's deploy-repo Application can
+# reach. Without an AppProject, the tenant-deploys ApplicationSet would
+# default to the `default` Project, which is too permissive.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: tenant-{{ .Values.tenant.name }}
+  namespace: argocd
+  labels:
+    {{- include "tenant.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  description: "Tenant {{ .Values.tenant.displayName }} deploy-repo project"
+  sourceRepos:
+    - {{ .Values.tenant.deployRepo | quote }}
+  destinations:
+    - namespace: {{ include "tenant.namespace" . }}
+      server: "*"
+  # Tenants cannot create cluster-scoped resources.
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist:
+    - group: ""
+      kind: "*"
+    - group: apps
+      kind: "*"
+    - group: batch
+      kind: "*"
+    - group: networking.k8s.io
+      kind: "*"
+    - group: autoscaling
+      kind: "*"
+    - group: policy
+      kind: "*"
+    - group: external-secrets.io
+      kind: "*"
+    - group: monitoring.coreos.com
+      kind: "*"
+    - group: security.istio.io
+      kind: "*"
+    - group: networking.istio.io
+      kind: "*"
+  # RBAC inside ArgoCD: the tenant's SSO group gets read on the project plus
+  # sync on its own Applications.
+  roles:
+    - name: developer
+      description: "Tenant developers can sync and refresh their Applications"
+      policies:
+        - p, proj:tenant-{{ .Values.tenant.name }}:developer, applications, get, tenant-{{ .Values.tenant.name }}/*, allow
+        - p, proj:tenant-{{ .Values.tenant.name }}:developer, applications, sync, tenant-{{ .Values.tenant.name }}/*, allow
+      {{- if .Values.tenant.owners }}
+      groups:
+        {{- range .Values.tenant.owners }}
+        - {{ . | quote }}
+        {{- end }}
+      {{- end }}

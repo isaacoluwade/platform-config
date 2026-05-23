@@ -1,0 +1,78 @@
+# Multi-window multi-burn-rate alerts for tenant SLOs.
+# Reference: https://sre.google/workbook/alerting-on-slos/
+#
+# Each tenant gets a 99.9% availability SLO over a 30-day window.
+# Fast burn alert: 1h/5m windows, 14x burn rate (consumes 2% of budget in 1h).
+# Slow burn alert: 6h/30m windows, 6x burn rate (consumes 5% of budget in 6h).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: tenant-slo-burn-rate
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    platform.mtkp/slo: "true"
+spec:
+  groups:
+    - name: tenant-slo-recording
+      interval: 30s
+      rules:
+        - record: tenant:availability:ratio_rate5m
+          expr: |
+            sum by (tenant) (rate(istio_requests_total{response_code!~"5..",destination_service_namespace!~"kube-system|istio-system|argocd"}[5m]))
+              /
+            sum by (tenant) (rate(istio_requests_total{destination_service_namespace!~"kube-system|istio-system|argocd"}[5m]))
+        - record: tenant:availability:ratio_rate30m
+          expr: |
+            sum by (tenant) (rate(istio_requests_total{response_code!~"5.."}[30m]))
+              /
+            sum by (tenant) (rate(istio_requests_total[30m]))
+        - record: tenant:availability:ratio_rate1h
+          expr: |
+            sum by (tenant) (rate(istio_requests_total{response_code!~"5.."}[1h]))
+              /
+            sum by (tenant) (rate(istio_requests_total[1h]))
+        - record: tenant:availability:ratio_rate6h
+          expr: |
+            sum by (tenant) (rate(istio_requests_total{response_code!~"5.."}[6h]))
+              /
+            sum by (tenant) (rate(istio_requests_total[6h]))
+
+    - name: tenant-slo-burn-alerts
+      rules:
+        - alert: TenantSLOFastBurnRate
+          # Fast burn: 14× the 99.9% error budget (i.e. > 1.4% error rate)
+          # over both a 1h and a 5m window simultaneously.
+          expr: |
+            (
+              1 - tenant:availability:ratio_rate1h > 14 * (1 - 0.999)
+              and
+              1 - tenant:availability:ratio_rate5m > 14 * (1 - 0.999)
+            )
+          for: 2m
+          labels:
+            severity: critical
+            team: platform
+          annotations:
+            summary: 'Tenant {{ $labels.tenant }} burning SLO at 14x rate'
+            description: |
+              Fast burn — at this rate the 30-day error budget is exhausted
+              in ~2 days. Page tenant on-call.
+
+        - alert: TenantSLOSlowBurnRate
+          # Slow burn: 6× the budget over a 6h + 30m window.
+          expr: |
+            (
+              1 - tenant:availability:ratio_rate6h > 6 * (1 - 0.999)
+              and
+              1 - tenant:availability:ratio_rate30m > 6 * (1 - 0.999)
+            )
+          for: 15m
+          labels:
+            severity: high
+            team: platform
+          annotations:
+            summary: 'Tenant {{ $labels.tenant }} burning SLO at 6x rate'
+            description: |
+              Slow burn — 30-day budget exhausted in ~5 days at this rate.
+              Open a ticket for the tenant team; not yet pageable.

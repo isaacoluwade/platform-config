@@ -1,0 +1,65 @@
+# Defaults. Every field can be overridden by the ApplicationSet's per-tenant
+# values block (see applicationsets/tenants.yaml).
+
+tenant:
+  name: example-tenant
+  displayName: "Example Tenant"
+  namespace: example-tenant
+  owners: []
+
+  quotas:
+    cpu: "10"
+    memory: "20Gi"
+    pods: "100"
+
+  limits:
+    defaultRequestCpu: 100m
+    defaultRequestMemory: 128Mi
+    defaultLimitCpu: 500m
+    defaultLimitMemory: 512Mi
+
+  secrets: []
+  # Example shape:
+  # - name: tenant-credentials
+  #   remoteKey: tenant/example-tenant/credentials
+  #   refreshInterval: 1h
+  #   properties: []
+
+  ingress:
+    host: example-tenant.platform.example.com
+    className: alb
+    tlsIssuer: letsencrypt-prod
+    scheme: internet-facing
+
+  irsaRoleArn: ""
+
+  deployRepo: ""
+  deployRef: main
+  deployPath: ""   # rendered as `envs/<cluster.environment>` when empty
+
+  labels: {}
+
+  # Istio sidecar injection. Default on; tenants with legacy non-mesh
+  # workloads disable via `istioInjection: disabled`.
+  istioInjection: enabled
+
+  # Reloader opt-in is on by default (annotation on the ServiceAccount picks
+  # this up for every Deployment that uses it).
+  reloaderEnabled: true
+
+  # Default placeholder backend. Tenants override by deploying their own
+  # Service with the same name in the namespace.
+  defaultBackend:
+    enabled: true
+    image: hashicorp/http-echo:0.2.3
+    message: "Welcome. Deploy your workload to override this default."
+
+cluster:
+  name: dev
+  environment: dev
+
+# Knobs an operator might override across all tenants at once.
+global:
+  secretStore:
+    name: aws-secrets-manager
+    kind: ClusterSecretStore

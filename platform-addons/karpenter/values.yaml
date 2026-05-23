@@ -1,0 +1,52 @@
+replicas: 2
+
+serviceAccount:
+  create: true
+  name: karpenter
+  annotations:
+    # IRSA role from Project 9.1. Trust policy binds to karpenter:karpenter.
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+settings:
+  # ApplicationSet plumbs cluster name + interruption queue from the cluster
+  # manifest (clusters/*.yaml). Placeholder names mirror what the Terraform in
+  # Project 9.1 outputs.
+  clusterName: REPLACE_BY_CLUSTER_NAME
+  interruptionQueue: REPLACE_BY_CLUSTER_NAME
+  featureGates:
+    spotToSpotConsolidation: true
+
+controller:
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+    limits:
+      cpu: "4"
+      memory: 4Gi
+
+podDisruptionBudget:
+  maxUnavailable: 1
+
+logLevel: info
+
+serviceMonitor:
+  enabled: true
+  additionalLabels:
+    release: kube-prometheus-stack
+
+# Karpenter v0.36 schedules itself on the cluster's bootstrap node group, never
+# on its own provisioned nodes. This keeps the controller available even when
+# Karpenter consolidates everything else.
+nodeSelector:
+  karpenter.sh/controller: "true"
+tolerations:
+  - key: CriticalAddonsOnly
+    operator: Exists
+affinity:
+  nodeAffinity:
+    requiredDuringSchedulingIgnoredDuringExecution:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: karpenter.sh/nodepool
+              operator: DoesNotExist

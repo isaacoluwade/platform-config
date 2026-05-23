@@ -1,0 +1,52 @@
+installCRDs: true
+
+replicaCount: 2
+
+serviceAccount:
+  create: true
+  name: external-secrets
+  annotations:
+    # IRSA role created by Project 9.1 IAM Platform module. The cluster manifest
+    # in clusters/*.yaml carries the actual ARN; this is the placeholder shape.
+    eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+webhook:
+  create: true
+  replicaCount: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      memory: 256Mi
+
+certController:
+  create: true
+  replicaCount: 1
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 128Mi
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    memory: 500Mi
+
+# Disable the default ClusterSecretStore; we ship our own (clustersecretstore.yaml)
+# so it is wired explicitly to the IRSA-annotated ServiceAccount above.
+crds:
+  createClusterSecretStore: false
+  createClusterExternalSecret: true
+
+serviceMonitor:
+  enabled: true
+  namespace: monitoring
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1

@@ -1,0 +1,40 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: platform-eks-api
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    platform.mtkp/slo: "true"
+spec:
+  groups:
+    - name: platform-eks-api
+      rules:
+        - alert: PlatformEKSAPIDown
+          expr: |
+            absent(up{job="apiserver"} == 1) or sum(up{job="apiserver"}) < 1
+          for: 5m
+          labels:
+            severity: critical
+            team: platform
+            runbook: https://github.com/example/mtkp-platform-live/blob/main/docs/runbooks/failover-prod-to-dr.md
+          annotations:
+            summary: EKS API server unreachable for > 5 minutes
+            description: |
+              No /metrics scrape of the apiserver target has succeeded in 5 minutes.
+              Trigger failover-prod-to-dr if it stays down. Page the on-call.
+
+        - alert: PlatformEKSAPIHighErrorRate
+          expr: |
+            sum(rate(apiserver_request_total{code=~"5..", job="apiserver"}[5m]))
+              /
+            sum(rate(apiserver_request_total{job="apiserver"}[5m]))
+              > 0.05
+          for: 10m
+          labels:
+            severity: high
+            team: platform
+          annotations:
+            summary: EKS API server > 5% 5xx for 10 minutes
+            description: |
+              Sustained API 5xx. Check etcd, control-plane logs, AWS service health.

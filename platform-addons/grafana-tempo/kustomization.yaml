@@ -1,0 +1,16 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Sync-wave +2: Tempo comes up alongside the OTel Collector. Either order
+# works: if OTel comes up first it retries the export to Tempo until the
+# distributor pod is Ready; if Tempo comes up first it just sits idle.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "2"
+
+helmCharts:
+  - name: tempo-distributed
+    repo: https://grafana.github.io/helm-charts
+    version: 1.16.4
+    releaseName: tempo
+    namespace: grafana-tempo
+    valuesFile: values.yaml

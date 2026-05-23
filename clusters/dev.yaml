@@ -1,0 +1,9 @@
+# Each cluster manifest is a file under clusters/. The ApplicationSets matrix
+# over `clusters/*.yaml` × `platform-addons/*` / `tenants/*` to generate
+# Applications per (cluster, addon) and (cluster, tenant) pair.
+name: dev
+server: https://kubernetes.default.svc   # local cluster
+environment: dev
+region: us-east-1
+ingressClassName: alb
+domainSuffix: dev.mtkp.example.com

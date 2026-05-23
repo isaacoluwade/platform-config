@@ -1,0 +1,70 @@
+# Template for a new tenant. Copy this to tenants/<tenant-name>.yaml,
+# fill in the fields, and open a PR.
+#
+# The applicationsets/tenants.yaml matrix generator reads `.tenant.*` fields
+# from every file in this directory and renders one Application per
+# (cluster, tenant) pair. The file with `.example` suffix is skipped.
+#
+# Required fields are marked REQUIRED. Everything else has a sane default.
+
+tenant:
+  # REQUIRED. The tenant identifier. Used as a prefix for namespaces, roles,
+  # ServiceAccounts. Kebab-case, lowercase, no spaces.
+  name: example-tenant
+
+  # REQUIRED. Human-readable name. Shown in the ArgoCD UI and Grafana.
+  displayName: "Example Tenant"
+
+  # The Kubernetes namespace. Defaults to `tenant.name` when omitted.
+  # The tenant chart materializes this namespace (no Terraform involvement).
+  namespace: example-tenant
+
+  # REQUIRED. List of SSO group(s) that get tenant-developer RBAC in this
+  # namespace. These are the corporate IdP group names that aws-iam-authenticator
+  # passes through; typically GitHub team slugs prefixed with the org.
+  owners:
+    - my-org:example-tenant-team
+
+  # ResourceQuota for the namespace. Defaults match a small workload.
+  quotas:
+    cpu: "10"          # cores (requests cap)
+    memory: "20Gi"
+    pods: "100"
+
+  # ExternalSecret CRDs the tenant chart pre-creates. Each entry becomes one
+  # ExternalSecret in the tenant namespace; the tenant references the Kubernetes
+  # Secret from their Deployments.
+  secrets:
+    - name: tenant-credentials
+      # Secrets Manager path. The IRSA role created by 9.1 has GetSecretValue
+      # scoped to `tenant/<tenant.name>/*`.
+      remoteKey: tenant/example-tenant/credentials
+      refreshInterval: 1h
+      # If `properties` is empty, the whole JSON object is projected.
+      # Otherwise list the property keys to extract.
+      properties: []
+
+  # Default Ingress + TLS. Tenants override the placeholder backend by
+  # deploying their own Service with name `<tenant.name>-default-backend`.
+  ingress:
+    # REQUIRED. The hostname. ExternalDNS creates the Route 53 record.
+    host: example-tenant.platform.example.com
+    # Defaults to `alb` if omitted.
+    className: alb
+
+  # IRSA role for the tenant's workloads. The tenant chart's ServiceAccount
+  # is annotated with this ARN. Workloads then assume this role for AWS API
+  # calls (S3, DynamoDB, etc.).
+  irsaRoleArn: arn:aws:iam::123456789012:role/example-tenant-app
+
+  # REQUIRED. The tenant's GitOps deploy repo. ArgoCD watches this repo and
+  # reconciles `envs/<environment>/` per cluster (see applicationsets/tenant-deploys.yaml).
+  deployRepo: https://github.com/my-org/example-tenant-deploy.git
+
+  # Optional. Defaults to `main`.
+  deployRef: main
+
+  # Optional metadata. Stamped onto every rendered resource as labels.
+  labels:
+    cost-center: "example"
+    owner-email: "example-team@example.com"

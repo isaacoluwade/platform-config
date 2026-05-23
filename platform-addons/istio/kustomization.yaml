@@ -1,0 +1,38 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Istio split into two charts. The base chart installs the CRDs and the
+# istio-system namespace; istiod is the control plane; gateway is the
+# data-plane ingress.
+#
+# Sync-wave ordering across the three:
+#   base:    0   (CRDs + namespace)
+#   istiod:  0   (depends on base via apply order within the same wave)
+#   gateway: +1  (needs istiod's webhook + xds endpoint)
+#
+# The two-chart pattern is Istio's recommended Helm install since 1.18.
+commonAnnotations:
+  argocd.argoproj.io/sync-wave: "0"
+
+helmCharts:
+  - name: base
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.21.2
+    releaseName: istio-base
+    namespace: istio-system
+    valuesFile: values-base.yaml
+  - name: istiod
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.21.2
+    releaseName: istiod
+    namespace: istio-system
+    valuesFile: values-istiod.yaml
+  - name: gateway
+    repo: https://istio-release.storage.googleapis.com/charts
+    version: 1.21.2
+    releaseName: istio-gateway
+    namespace: istio-ingress
+    valuesFile: values-gateway.yaml
+
+resources:
+  - peerauthentication.yaml

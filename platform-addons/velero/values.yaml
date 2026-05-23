@@ -1,0 +1,93 @@
+# Velero — client + operator.
+#
+# The S3 bucket and IRSA role are provisioned by the
+# `terraform-aws-velero-backend` Terraform module (9.1). Wire the outputs
+# of that module into the placeholders below:
+#   - REPLACE_BY_VELERO_BUCKET_NAME       → module.velero_backend.bucket_name
+#   - REPLACE_BY_VELERO_BUCKET_REGION     → module.velero_backend.bucket_region
+#   - REPLACE_BY_IRSA_ARN                 → module.velero_backend.role_arn
+#
+# Velero schedule CRDs (hourly full / per-tenant) live in
+# platform-config/velero-schedules/ and are deployed by the
+# observability-and-dr ApplicationSet, not this chart.
+
+fullnameOverride: velero
+
+# ---- Service account (IRSA) ------------------------------------------
+serviceAccount:
+  server:
+    create: true
+    name: velero
+    annotations:
+      eks.amazonaws.com/role-arn: REPLACE_BY_IRSA_ARN
+
+# ---- CRDs ------------------------------------------------------------
+# The chart installs the Velero CRDs (Backup, Restore, Schedule, BSL, VSL,
+# etc.) so the schedules in velero-schedules/ can reference them.
+installCRDs: true
+
+# ---- Storage configuration ------------------------------------------
+configuration:
+  backupStorageLocation:
+    - name: default
+      provider: aws
+      bucket: REPLACE_BY_VELERO_BUCKET_NAME
+      default: true
+      config:
+        region: REPLACE_BY_VELERO_BUCKET_REGION
+        # The bucket lives in the DR region (typically us-west-2 if primary
+        # is us-east-1). Velero will write across regions.
+
+  volumeSnapshotLocation:
+    - name: default
+      provider: aws
+      config:
+        # Snapshots stay in the cluster's region so they can attach back
+        # quickly during in-region restore.
+        region: us-east-1
+
+  # Velero stores its own logs and metrics; tune verbosity here.
+  logLevel: info
+  logFormat: json
+
+# ---- The AWS plugin -------------------------------------------------
+# Loaded as an init container; it provides the BackupItemAction and
+# RestoreItemAction implementations for EBS snapshots + S3 storage.
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.10.0
+    imagePullPolicy: IfNotPresent
+    volumeMounts:
+      - name: plugins
+        mountPath: /target
+
+# ---- No Restic ------------------------------------------------------
+# We use EBS snapshots (volumeSnapshotLocation above), not Restic file-level
+# backup. Restic is slower and uses more storage.
+deployNodeAgent: false
+
+# ---- Resources -------------------------------------------------------
+resources:
+  requests:
+    cpu: 200m
+    memory: 256Mi
+  limits:
+    memory: 512Mi
+
+# ---- Metrics ---------------------------------------------------------
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: true
+    additionalLabels:
+      release: kube-prometheus-stack
+    interval: 30s
+  prometheusRule:
+    # Velero ships some default rules; we keep them disabled here and own
+    # the alerts in platform-config/slo-rules/velero-backup.yaml.
+    enabled: false
+
+# ---- Schedule CRD creation disabled here ----------------------------
+# Schedules are managed as standalone CRDs in platform-config/velero-schedules/
+# so per-tenant additions don't require a Helm value bump.
+schedules: {}

@@ -1,0 +1,22 @@
+# Tigera operator chart values. We keep the chart minimal and drive Calico's
+# real configuration through the Installation CR (installation.yaml). The
+# chart's installation block is intentionally empty so the CR is the single
+# source of truth.
+installation:
+  enabled: false
+
+apiServer:
+  enabled: true
+
+# Operator resources. Calico's components (calico-node, typha) are sized via
+# the Installation CR, not here.
+tigeraOperator:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 100Mi
+    limits:
+      memory: 256Mi
+
+# The operator runs in tigera-operator; Calico components land in calico-system.
+# Both namespaces are pre-existed by the operator.

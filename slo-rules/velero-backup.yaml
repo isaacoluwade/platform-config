@@ -1,0 +1,48 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: velero-backup
+  namespace: monitoring
+  labels:
+    release: kube-prometheus-stack
+    platform.mtkp/slo: "true"
+spec:
+  groups:
+    - name: velero-backup
+      rules:
+        - alert: VeleroBackupFailed
+          expr: |
+            increase(velero_backup_failure_total[1h]) > 0
+          for: 5m
+          labels:
+            severity: high
+            team: platform
+            runbook: https://github.com/example/mtkp-platform-live/blob/main/docs/runbooks/restore-from-velero.md
+          annotations:
+            summary: A Velero backup failed in the last hour
+            description: |
+              At least one velero_backup_failure_total counter incremented.
+              Check `kubectl -n velero get backups` for the failed item.
+
+        - alert: VeleroScheduleStale
+          expr: |
+            time() - velero_backup_last_successful_timestamp_seconds > 7200
+          for: 15m
+          labels:
+            severity: high
+            team: platform
+          annotations:
+            summary: 'Velero schedule {{ $labels.schedule }} has no successful backup in 2+ hours'
+
+        - alert: VeleroRestoreVerificationFailed
+          expr: |
+            kube_job_status_failed{job_name=~"velero-restore-verify-.*"} > 0
+          for: 5m
+          labels:
+            severity: high
+            team: platform
+          annotations:
+            summary: Weekly restore-verification CronJob failed
+            description: |
+              The automated restore-verify CronJob failed. The backups may not
+              actually be restorable. Investigate before the next DR drill.

@@ -1,0 +1,45 @@
+# HA ReplicaSet. Two replicas across two AZs (the chart's default
+# topologySpreadConstraints distribute pods across nodes).
+replicas: 2
+
+# Project 9.1's EKS module ships the AWS-private-CA-issued kubelet certs, so
+# we run with --kubelet-insecure-tls=false. If you are on a stock EKS that
+# hasn't been hardened, flip this to true.
+args:
+  - --kubelet-preferred-address-types=InternalIP,Hostname,InternalDNS,ExternalDNS,ExternalIP
+  - --kubelet-use-node-status-port
+  - --metric-resolution=15s
+  - --kubelet-insecure-tls=false
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 200Mi
+  limits:
+    memory: 500Mi
+
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+serviceMonitor:
+  enabled: true
+  additionalLabels:
+    release: kube-prometheus-stack
+
+# topologySpreadConstraints from the chart spread pods across zones. Keep the
+# defaults; they handle the HA story correctly for clusters with two or more
+# worker AZs.
+
+addonResizer:
+  enabled: false
+
+priorityClassName: system-cluster-critical
+
+securityContext:
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  runAsUser: 1000
+
+hostNetwork:
+  enabled: false

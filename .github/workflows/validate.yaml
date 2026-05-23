@@ -1,0 +1,202 @@
+name: Validate
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  HELM_VERSION: v3.14.4
+  KUSTOMIZE_VERSION: v5.4.1
+  KUBECONFORM_VERSION: v0.6.6
+  YQ_VERSION: v4.43.1
+
+jobs:
+  yaml-syntax:
+    name: YAML syntax
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install yq
+        run: |
+          curl -sSL -o /usr/local/bin/yq \
+            "https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_amd64"
+          chmod +x /usr/local/bin/yq
+
+      - name: Validate every YAML parses
+        run: |
+          set -euo pipefail
+          fail=0
+          while IFS= read -r f; do
+            if ! yq eval 'true' "$f" > /dev/null 2>&1; then
+              echo "::error file=$f::YAML parse failed"
+              fail=1
+            fi
+          done < <(find . -type f \( -name '*.yaml' -o -name '*.yml' \) -not -path './.git/*')
+          exit $fail
+
+  helm-template-tenant:
+    name: Helm template tenant chart
+    runs-on: ubuntu-latest
+    needs: yaml-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install helm
+        uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL -o /tmp/kubeconform.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tgz -C /usr/local/bin
+
+      - name: Render example tenant
+        run: |
+          # Build a temporary values file from the .example template so the
+          # chart renders against the documented shape.
+          cp tenants/_example-tenant.yaml.example /tmp/example-values.yaml
+          helm lint tenant-charts/tenant
+          helm template tenant tenant-charts/tenant \
+            -f /tmp/example-values.yaml \
+            > /tmp/rendered-tenant.yaml
+          echo "rendered $(wc -l < /tmp/rendered-tenant.yaml) lines"
+
+      - name: kubeconform render
+        run: |
+          kubeconform \
+            -summary \
+            -strict \
+            -ignore-missing-schemas \
+            -schema-location default \
+            -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+            /tmp/rendered-tenant.yaml
+
+  helm-template-tenants:
+    name: Helm template real tenants
+    runs-on: ubuntu-latest
+    needs: yaml-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL -o /tmp/kubeconform.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tgz -C /usr/local/bin
+
+      - name: Render every tenant
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          fail=0
+          for tenant in tenants/*.yaml; do
+            case "$tenant" in
+              *.example|*example*) continue ;;
+            esac
+            echo "::group::$tenant"
+            helm template tenant tenant-charts/tenant \
+              -f "$tenant" \
+              > "/tmp/$(basename "$tenant").rendered.yaml" || { fail=1; echo "::error::$tenant render failed"; }
+            kubeconform \
+              -summary \
+              -strict \
+              -ignore-missing-schemas \
+              "/tmp/$(basename "$tenant").rendered.yaml" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  kustomize-build-addons:
+    name: Kustomize build every addon
+    runs-on: ubuntu-latest
+    needs: yaml-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kustomize
+        run: |
+          curl -sSL -o /tmp/kustomize.tgz \
+            "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize/${KUSTOMIZE_VERSION}/kustomize_${KUSTOMIZE_VERSION}_linux_amd64.tar.gz"
+          tar -xzf /tmp/kustomize.tgz -C /usr/local/bin
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL -o /tmp/kubeconform.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tgz -C /usr/local/bin
+
+      - name: Build every kustomization
+        run: |
+          set -euo pipefail
+          fail=0
+          for k in $(find platform-addons -name 'kustomization.yaml'); do
+            dir=$(dirname "$k")
+            echo "::group::$dir"
+            kustomize build --enable-helm "$dir" > "/tmp/$(basename "$dir").built.yaml" || { fail=1; echo "::error file=$k::kustomize build failed"; }
+            kubeconform \
+              -summary \
+              -strict \
+              -ignore-missing-schemas \
+              "/tmp/$(basename "$dir").built.yaml" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  applicationset-schema:
+    name: ApplicationSet schema check
+    runs-on: ubuntu-latest
+    needs: yaml-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install kubeconform
+        run: |
+          curl -sSL -o /tmp/kubeconform.tgz \
+            "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          tar -xzf /tmp/kubeconform.tgz -C /usr/local/bin
+
+      - name: Validate every ApplicationSet
+        run: |
+          for as in applicationsets/*.yaml bootstrap/*.yaml clusters/*.yaml; do
+            [ -f "$as" ] || continue
+            kubeconform \
+              -summary \
+              -ignore-missing-schemas \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+              "$as"
+          done
+
+  argocd-vault-plugin:
+    name: argocd-vault-plugin sanity
+    runs-on: ubuntu-latest
+    needs: yaml-syntax
+    steps:
+      - uses: actions/checkout@v4
+
+      # Optional: only runs if a tenant file has an AVP placeholder. Useful
+      # when teams migrate from raw Helm values to AVP-templated secrets.
+      - name: Check for AVP placeholders
+        run: |
+          if grep -rE '<(path|secret|generic):' tenants/ platform-addons/ 2>/dev/null; then
+            echo "AVP placeholders detected; running argocd-vault-plugin in dry-run"
+            curl -sSL -o /usr/local/bin/argocd-vault-plugin \
+              https://github.com/argoproj-labs/argocd-vault-plugin/releases/latest/download/argocd-vault-plugin_1.17.0_linux_amd64
+            chmod +x /usr/local/bin/argocd-vault-plugin
+            # In CI we lint placeholders only; real substitution happens
+            # in-cluster with the plugin sidecar.
+            argocd-vault-plugin --help > /dev/null
+          else
+            echo "No AVP placeholders; skipping."
+          fi

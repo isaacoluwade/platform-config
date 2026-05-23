@@ -1,0 +1,47 @@
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: observability-and-dr
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - matrix:
+        generators:
+          # One item per cluster
+          - git:
+              repoURL: https://github.com/my-org/platform-config.git
+              revision: main
+              files:
+                - path: clusters/*.yaml
+          # One item per observability/DR directory
+          - list:
+              elements:
+                - path: velero-schedules
+                - path: slo-rules
+                - path: alertmanager-config
+                - path: grafana-dashboards
+  template:
+    metadata:
+      name: "{{.name}}-{{.path}}"
+      labels:
+        app.kubernetes.io/managed-by: argocd
+        platform.mtkp/component: "{{.path}}"
+        platform.mtkp/cluster: "{{.name}}"
+    spec:
+      project: platform
+      source:
+        repoURL: https://github.com/my-org/platform-config.git
+        targetRevision: main
+        path: "{{.path}}"
+      destination:
+        server: "{{.server}}"
+        namespace: monitoring   # overridden by kustomization for velero-schedules → velero
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true

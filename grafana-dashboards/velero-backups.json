@@ -1,0 +1,53 @@
+{
+  "title": "Velero — Backups and Restore Verification",
+  "uid": "platform-velero-backups",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": { "from": "now-7d", "to": "now" },
+  "tags": ["platform", "velero", "dr"],
+  "panels": [
+    {
+      "id": 1,
+      "title": "Last successful backup — age (hours)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "(time() - velero_backup_last_successful_timestamp_seconds) / 3600", "legendFormat": "{{schedule}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "h", "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "yellow", "value": 1 }, { "color": "red", "value": 2 }] } } }
+    },
+    {
+      "id": 2,
+      "title": "Backups in last 24h (count)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        { "expr": "sum(increase(velero_backup_attempt_total[24h]))", "refId": "A" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Backup failures (rolling 24h)",
+      "type": "stat",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 6, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "expr": "sum(increase(velero_backup_failure_total[24h]))", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "thresholds": { "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 1 }] } } }
+    },
+    {
+      "id": 4,
+      "title": "Restore-verify CronJob status (last 4)",
+      "type": "table",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 6 },
+      "targets": [
+        { "expr": "kube_job_status_succeeded{job_name=~\"velero-restore-verify-.*\"} or kube_job_status_failed{job_name=~\"velero-restore-verify-.*\"}", "format": "table", "refId": "A" }
+      ]
+    }
+  ]
+}

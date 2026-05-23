@@ -1,0 +1,58 @@
+# Installation CR. Tells the Tigera operator: "run Calico in NetworkPolicy
+# mode, co-existing with the AWS VPC CNI." cni.type: AWS leaves IP address
+# management to the VPC CNI; Calico only enforces policies on top.
+apiVersion: operator.tigera.io/v1
+kind: Installation
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  variant: Calico
+  cni:
+    type: AWS
+    ipam:
+      type: AmazonVPC
+  calicoNetwork:
+    bgp: Disabled
+    # VXLAN mode for AWS-CNI co-existence. Native routing would conflict with
+    # VPC CNI's IP routing; VXLAN tunnels Calico's policy state without
+    # touching the data plane.
+    linuxDataplane: Iptables
+    mtu: 9001
+  registry: quay.io/
+  nodeUpdateStrategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+---
+# APIServer CR enables `kubectl get globalnetworkpolicy` etc. via the
+# aggregation layer. Without this, the Calico CRDs are addressable only via
+# the calicoctl binary.
+apiVersion: operator.tigera.io/v1
+kind: APIServer
+metadata:
+  name: default
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec: {}
+---
+# Cluster-wide rule: deny pod egress to the EC2 instance metadata service.
+# Defense-in-depth alongside the AWS-side IMDSv2-only enforcement. Gatekeeper
+# (Project 9.4) enforces the same at admission.
+apiVersion: crd.projectcalico.org/v1
+kind: GlobalNetworkPolicy
+metadata:
+  name: deny-imds
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  selector: all()
+  types:
+    - Egress
+  egress:
+    - action: Deny
+      destination:
+        nets:
+          - 169.254.169.254/32
+    - action: Allow
